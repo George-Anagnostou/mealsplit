@@ -25,7 +25,12 @@ export default defineConfig({
       provider: 'v8',
       // The pure logic: core, reducer/selectors, and the storage layer (React and DOM code is covered by e2e).
       include: ['src/core/**/*.ts', 'src/state/**/*.ts', 'src/storage/**/*.ts', 'src/ocr/plan.ts'],
-      exclude: ['**/*.test.ts', 'src/state/testing.ts', 'src/storage/index.ts'],
+      exclude: [
+        '**/*.test.ts',
+        '**/__fixtures__/**',
+        'src/state/testing.ts',
+        'src/storage/index.ts',
+      ],
       reporter: ['text', 'json-summary'],
       // A floor, set just under today's numbers so coverage can only go up.
       thresholds: {
@@ -36,6 +41,10 @@ export default defineConfig({
         'src/core/parser.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
         'src/core/links.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
         'src/core/split.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
+        'src/core/receiptJson.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
+        'src/core/receiptText.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
+        'src/core/receiptReconcile.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
+        'src/core/benchScore.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
         'src/state/reducer.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
         'src/state/flow.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },
         'src/state/history.ts': { branches: 90, statements: 95, functions: 95, lines: 95 },

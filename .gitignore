@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 coverage/
 *.pem
+
+# Real receipts for the formatter benchmark (the repo is public). Synthetic fixtures live in src/core/__fixtures__.
+bench/private/

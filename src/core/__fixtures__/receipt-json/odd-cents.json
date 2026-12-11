@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "name": "Pizza", "quantity": 3, "lineTotal": "10.00", "addons": [] },
+    { "name": "Soda", "quantity": 4, "lineTotal": "-0.01", "addons": [] }
+  ],
+  "charges": [{ "kind": "fee", "amount": "1.99" }],
+  "printed": { "subtotal": "9.99", "total": "11.98" }
+}
