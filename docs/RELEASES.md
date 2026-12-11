@@ -38,6 +38,17 @@ no second reviewer is required for this solo project. Merging the release PR is 
 A local commit alone does not deploy. Feature branches and PR checks never get deployment
 credentials. Preview and production have separate browser storage and service workers.
 
+## Templates, changelog, and read-only checks
+
+- **PRs** get `.github/pull_request_template.md`. The promotion PR uses the release checklist:
+  `gh pr create --base main --head preview --template release.md --title "Release vX.Y.Z"`.
+- **`CHANGELOG.md`** has the version and tag convention. Tag `vX.Y.Z` on the merge commit after production deploys.
+- **Dependabot** (`.github/dependabot.yml`) opens grouped weekly PRs into `preview`. It never merges them.
+- **Drift check** (`drift-check.yml`) fails daily while `preview` lacks commits from `main` (merge `main` back).
+- **Uptime check** (`uptime-check.yml`) requests both sites and their `release.json` every 6 hours and fails if one is down.
+- These workflows only read the repo (`contents: read`), use no secrets, and never deploy. GitHub reads
+  `dependabot.yml` and runs scheduled workflows only from the default branch, so they start once promoted to `main`.
+
 ## Pipeline and rollback
 
 `.github/workflows/ci.yml` requires the Node 20/22 checks, deploy-script/config checks, and

@@ -1,0 +1,59 @@
+name: Preview drift check
+
+# Report-only. Fails (and writes a summary) when `main` has commits that `preview` lacks, which is what
+# happens after a promotion until `main` is merged back into `preview` through a PR. Never merges,
+# pushes, or deploys: it has read access to the repo and no secrets.
+# Note: GitHub runs scheduled workflows only from the default branch (`main`).
+
+on:
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift-check
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: preview
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare preview with main
+        run: |
+          git fetch --quiet origin main preview
+          behind="$(git rev-list --count origin/preview..origin/main)"
+          ahead="$(git rev-list --count origin/main..origin/preview)"
+          if git diff --quiet origin/preview origin/main; then same="identical"; else same="different"; fi
+          {
+            echo "## preview vs main"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| preview is behind main by | **$behind** commit(s) |"
+            echo "| preview is ahead of main by | $ahead commit(s) (unreleased work) |"
+            echo "| file contents | $same |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$behind" -gt 0 ]; then
+            {
+              echo
+              echo "**Action:** open a PR merging \`main\` into \`preview\` so the next release stays a clean fast promotion:"
+              echo
+              echo '```sh'
+              echo 'git switch preview && git pull --ff-only && git switch -c sync/main-to-preview'
+              echo 'git merge origin/main && git push -u origin HEAD'
+              echo 'gh pr create --base preview --title "Merge main back into preview"'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=preview is behind main::preview lacks $behind commit(s) from main (contents $same). Merge main back into preview."
+            exit 1
+          fi
+          echo "preview contains everything on main." >> "$GITHUB_STEP_SUMMARY"

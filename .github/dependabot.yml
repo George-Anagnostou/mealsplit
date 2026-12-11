@@ -1,0 +1,43 @@
+# Dependency update PRs. They target `preview` and are never merged automatically: George merges
+# each one, and a merge into `preview` deploys the preview site. Exact version pins stay exact.
+# Note: GitHub only reads this file from the default branch, so it takes effect once promoted to `main`.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: preview
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Chicago
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: "deps"
+    labels: [dependencies]
+    groups:
+      # One PR a week per group, so there is one thing to review and one preview to try.
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime:
+        dependency-type: production
+        update-types: [minor, patch]
+    # Major bumps (Vite, React, TypeScript, Vitest, Playwright) come as individual PRs.
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: preview
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Chicago
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]
