@@ -1,0 +1,20 @@
+{
+  "items": [
+    { "name": "Grilled Chipotle Breakfast Burrito", "quantity": 2, "lineTotal": "15.00",
+      "addons": [{ "name": "Sausage", "lineTotal": "6.00" }, { "name": "Avocado", "lineTotal": "4.00" }] },
+    { "name": "Grilled Chipotle Breakfast Burrito", "quantity": 2, "lineTotal": "15.00",
+      "addons": [{ "name": "4 Bacon Strips", "lineTotal": "6.00" }] },
+    { "name": "Grilled Chipotle Breakfast Burrito", "quantity": 1, "lineTotal": "7.50",
+      "addons": [{ "name": "Sausage", "lineTotal": "3.00" }, { "name": "No Egg, Sub Potato", "lineTotal": "0.00" }] },
+    { "name": "Grilled Chipotle Breakfast Burrito", "quantity": 1, "lineTotal": "7.50",
+      "addons": [{ "name": "Avocado", "lineTotal": "2.00" }] },
+    { "name": "Grilled Chipotle Breakfast Burrito", "quantity": 1, "lineTotal": "7.50",
+      "addons": [{ "name": "Chicken", "lineTotal": "3.00" }, { "name": "Avocado", "lineTotal": "2.00" }] }
+  ],
+  "charges": [
+    { "kind": "tax", "name": "Sales Tax", "amount": "6.34" },
+    { "kind": "tip", "name": "Tip", "amount": "7.85" },
+    { "kind": "discount", "name": "$5 off any purchase", "amount": "-5.00" }
+  ],
+  "printed": { "subtotal": "78.50" }
+}
