@@ -1,7 +1,7 @@
 # Phase 2 plan: paste a receipt, review once, send the requests
 
-Status: **proposal, revision 3 (George's Dec 11 answers folded in)**. This is a plan only. Nothing here is
-built, deployed, or configured yet, and PR #13 is on hold until George says otherwise.
+Status: **accepted by George (Dec 11), revision 4**. Implementation proceeds milestone by milestone in
+separate PRs. Nothing here is deployed or configured until its own PR is merged by George.
 Date: Dec 11, 2026. Author: mealsplit Eng. Decision owner: George.
 
 > **About the name.** `ROADMAP.md` has a "Phase 2: multi-user foundation". This plan is a **personal**
@@ -17,7 +17,7 @@ Date: Dec 11, 2026. Author: mealsplit Eng. Decision owner: George.
 | 3 | Network and auth | Local on the X1 over **Tailscale**. Tailscale on the iPhone is fine. Auth = tailnet membership, plus at most a trivial device token. No hosted-API fallback |
 | 4 | Source of truth | **The X1.** History, contacts, and receipt images/audit records live on the server. The phone keeps only the in-progress bill and a read cache. Existing local data is imported once (§4) |
 | 5 | No-AI fallback | Fine to have none in the app. If the server or AI is down, George pastes the receipt to his assistant. Manual typed format still works (it's just the parser) |
-| 6 | Latency | **~30 s per receipt accepted** |
+| 6 | Latency | **~30 s per receipt: decided.** The benchmark still runs to pick the model |
 | 7 | Intake | **In-app only**: paste text or upload an image (on-device OCR), then the guided flow. No Shortcut, no share sheet |
 | 8 | Friends | A text with a Venmo or Apple Cash request, nothing more. Friend links and accounts are out of scope |
 | 9 | Repo housekeeping | Done: stale branches deleted, head-branch auto-delete on. Dependabot approved (M0): PRs target `preview`, never auto-merged |
@@ -113,7 +113,6 @@ warning, and long GPU submits lose the device ([nearform.com, Oct 2026](https://
 [WebKit bug 311598](https://bugs.webkit.org/show_bug.cgi?id=311598)).
 
 A rules-only formatter was considered and **dropped** (decision 5).
-
 **OS for the X1.** It matters a little, and **Ubuntu Server LTS is recommended**:
 - Ollama publishes official Linux builds, and they are what most tests and docs assume.
 - **Correction to an earlier assumption:** FreeBSD *does* have Ollama, as the community port
@@ -168,7 +167,7 @@ Workload: ~450 prompt tokens (≈250 a cached prefix) and ≈150–300 compact J
 Model load from cold adds ~1–5 s (use a long `keep_alive`). Constrained decoding adds a few percent.
 A 10th-gen i7-10510U would be roughly 30–50% slower. Levers if it's slow: stream rows as they arrive,
 keep the system prompt and schema byte-identical for the prefix cache, and keep the schema compact.
-**~30 s is accepted**, so the X1 should be fine if the benchmark confirms these numbers.
+**~30 s is decided**, so the X1 should be fine if the benchmark confirms these numbers. The benchmark stays: it picks the model.
 
 ### 3.5 Benchmark: the data decides the model and any upgrade
 
@@ -245,7 +244,7 @@ on FreeBSD); expect some thermal throttling; and keep the Tailscale device key f
 | Data | Where it lives | On the phone |
 |---|---|---|
 | History (saved meals) | **X1**, SQLite | Read cache only |
-| Contacts (people, handles, groups) | **X1**, SQLite | Read cache only |
+| Contacts (people, handles, groups) and the request log | **X1**, SQLite | Read cache only |
 | Receipt images and audit records | **X1**, files plus SQLite metadata | Not kept, except the current bill's image until saved |
 | In-progress bill (current draft, assignments) | **Phone**, localStorage (as today) | Source of truth until "Save to history" |
 | My payment details | Phone, or X1 (decide in M4; default phone, it's tiny and needed offline) | |
@@ -267,7 +266,7 @@ Consequences: no phone-side `BlobStore`, no IndexedDB, no sync/merge engine. One
 - **Endpoints:**
   - `GET /health`
   - `POST /format` (text → `ReceiptJSON`)
-  - `GET/PUT/DELETE /contacts`, `/meals` (list, get, upsert, delete)
+  - `GET/PUT/DELETE /contacts`, `/meals` (list, get, upsert, delete), `PUT /meals/:id/requests` (the request log)
   - `PUT/GET /images/:id`, `PUT/GET /audit/:id`
   - `POST /import` (one-time, §4.4), `GET /export`
 - **Reach and auth:** `tailscale serve` gives `https://<name>.<tailnet>.ts.net` with a real certificate
@@ -290,12 +289,39 @@ Consequences: no phone-side `BlobStore`, no IndexedDB, no sync/merge engine. One
   JSON export download as a safety copy. `me` and the in-progress bill stay on the phone.
 - Old stored bills have no images, so audit records start empty for them.
 
-### 4.5 Contacts
+### 4.5 Contacts and the request log
 
-- **vCard import:** Contacts, select people, Share, Save to Files, then pick the `.vcf`. A pure `parseVCard()`
-  reads names and phones, and George adds Venmo handles once. Imported contacts are saved to the server.
-- **From history:** "People you've split with" chips, sorted by recency and frequency. Groups ("Brunch crew").
-- The iOS Contacts Picker API is still unsupported in Safari on iOS, so it's skipped.
+**Contacts are added by hand.** vCard import is dropped: the `.vcf` format is a standard, but a file
+carries far more than we need (addresses, birthdays, notes, photos), it arrives from the Files app as
+untrusted input to parse, and importing it would copy personal data of third parties onto the server for
+no benefit. A person is just:
+
+| Field | Notes |
+|---|---|
+| Display name | Required |
+| Venmo username | Optional. Already cleaned by `cleanVenmo` |
+| Phone or email | Optional. Used for Apple Cash (`sms:`) and Zelle text |
+| Crypto wallet address | Optional, **marked "later"**: stored if entered, no feature uses it yet |
+
+Handles are **public identifiers, not credentials**. Nothing here can move money, and the app never asks
+for a password, token, seed phrase, or private key. A wallet address is public by design, and the UI
+says so next to the field.
+
+**Quick-select chips** on the who-was-there step list saved people sorted by **recency and
+frequency** (most recent request first, then number of meals together), computed from the request log.
+
+**Request log.** The server stores one row per person per meal in `requests`:
+
+| Field | Meaning |
+|---|---|
+| `mealId`, `personId` | The meal and the saved person (a name snapshot is kept in the meal) |
+| `shareC` | Their share in cents, as computed when the request was made |
+| `method` | `venmo`, `apple-cash`, `zelle`, or `copy` |
+| `requestedAt` | Set when George **taps Request**. The app cannot confirm the message or Venmo request was actually sent, so the label reads "Requested", never "Sent" |
+| `paidAt` | Optional. A **manual tick** by George, never inferred |
+
+This gives history ("who have I requested, when, for how much"), the recency and frequency ranking, and a
+"still unpaid" view. Re-requesting adds a new row, and history keeps all of them.
 
 ## 5. Intake and the guided flow (in-app only)
 
@@ -323,7 +349,7 @@ A single guided column replaces the step bar for new bills. The step bar stays f
 - **"Send all" queue:** open person 1's request, and on return the app marks them *sent* and offers
   **Next: Sam ($14.20)**.
 - **Group text option:** one prefilled iMessage listing each person's line.
-- **Tracking:** sent and paid checkmarks per person, and a "remind" button that reopens the same message.
+- **Tracking:** the request log (§4.5): *Requested* is stamped when George taps Request, *Paid* is a manual tick, and a "remind" button reopens the same message and logs another row.
 - **Not possible on iOS:** sending without your tap, or reading whether someone paid.
 - **Out of scope:** read-only "what I owe" links, friend accounts, and sharing.
 
@@ -393,8 +419,8 @@ flowchart LR
 3. One-time import of localStorage history and people, with a JSON safety export.
 
 **M5: people and sending**
-1. vCard import, recent-people chips, and saved groups.
-2. "Send all" queue, sent and paid tracking, and the group text option.
+1. Add-person form (name, Venmo, phone/email, optional wallet), recent/frequent chips, and saved groups.
+2. "Send all" queue, the request log (requested, manual paid tick), and the group text option.
 
 **M6: guided single-screen flow**
 1. Receipt → People → Assign → Send in one column, reusing the existing reducer actions.
