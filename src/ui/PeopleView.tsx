@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { cleanVenmo } from '../core/links';
+import { useServer } from '../server/ServerProvider';
 import { uid } from '../state/ids';
 import { friendFromInput } from '../state/selectors';
 import { useAppState, useDispatch } from '../state/store';
@@ -77,6 +78,7 @@ function FriendRow({ friend, here }: { friend: Friend; here: boolean }) {
 export function PeopleView() {
   const { me, people, bill } = useAppState();
   const dispatch = useDispatch();
+  const server = useServer();
   const [name, setName] = useState('');
   const [venmo, setVenmo] = useState('');
   const [contact, setContact] = useState('');
@@ -116,8 +118,9 @@ export function PeopleView() {
       <div className="card">
         <h2>Friends</h2>
         <p className="hint">
-          Saved on this device. Tick who’s at this meal. A new bill starts with the same people
-          ticked, so you only change what’s different.
+          {server.status === 'offline' ? 'Can’t reach the server.' : 'Saved on your server.'} Tick
+          who’s at this meal. A new bill starts with the same people ticked, so you only change
+          what’s different.
         </p>
         <div>
           {people.length ? (

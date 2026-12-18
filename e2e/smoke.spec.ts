@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { assign, cents, tab } from './helpers';
 
 test('receipt → people → assign → split, and state survives a reload', async ({ page }) => {

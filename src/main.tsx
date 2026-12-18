@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerServiceWorker } from './pwa/register';
+import { ServerProvider } from './server/ServerProvider';
 import { StoreProvider } from './state/store';
 import './styles.css';
 import { App } from './ui/App';
@@ -12,9 +13,11 @@ if (!root) throw new Error('Missing #root');
 createRoot(root).render(
   <StrictMode>
     <StoreProvider>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
+      <ServerProvider>
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </ServerProvider>
     </StoreProvider>
   </StrictMode>,
 );

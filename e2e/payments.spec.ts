@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { addFriend, assign, parseText, tab } from './helpers';
 
 test('zero net share has no payment requests', async ({ page }) => {

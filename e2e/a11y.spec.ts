@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { addFriend, assign, parseText, tab } from './helpers';
 
 // Automated checks catch roughly a third of accessibility problems (contrast, names, roles,

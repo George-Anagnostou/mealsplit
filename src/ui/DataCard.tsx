@@ -54,7 +54,7 @@ export function DataCard() {
     <div className="card">
       <h2>Your data</h2>
       <p className="hint">
-        Everything stays on this device. Export a copy to back it up or move it to another device.
+        Friends and history are kept on your server. Export a copy to back them up.
       </p>
       <div className="btns">
         <button type="button" onClick={onExport}>
