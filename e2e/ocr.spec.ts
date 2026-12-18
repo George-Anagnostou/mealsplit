@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixtures';
 
 const RECEIPT = fileURLToPath(new URL('./fixtures/receipt.png', import.meta.url));
 const ROTATED = fileURLToPath(new URL('./fixtures/receipt-exif-rotated.jpg', import.meta.url));

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixtures';
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url));
 const RECEIPT = fileURLToPath(new URL('./fixtures/receipt.png', import.meta.url));

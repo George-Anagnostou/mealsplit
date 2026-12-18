@@ -240,3 +240,11 @@ label.btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   button:active, .btn:active { transform: none; }
 }
+
+.pays { list-style: none; margin: 0; padding: 0; }
+.pays li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; border-top: 1px solid var(--line); min-height: 48px; }
+.pays li:first-child { border-top: 0; }
+.pays .nm { flex: 1; min-width: 0; font-weight: 600; }
+.pays .nm small { color: var(--muted); font-weight: 400; margin-left: var(--sp-1); }
+.pays .check { margin-top: 0; }
+.pays .mp { font-variant-numeric: tabular-nums; }
