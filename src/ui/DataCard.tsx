@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useServer } from '../server/ServerProvider';
 import { defaultState } from '../state/defaults';
 import { freshStamp } from '../state/ids';
 import { useAppState, useDispatch, useStorageStatus } from '../state/store';
@@ -9,6 +10,7 @@ import { useToast } from './Toast';
 /** Export, import and clear: everything you can do with your saved data. */
 export function DataCard() {
   const state = useAppState();
+  const server = useServer();
   const dispatch = useDispatch();
   const toast = useToast();
   const { storage } = useStorageStatus();
@@ -54,7 +56,9 @@ export function DataCard() {
     <div className="card">
       <h2>Your data</h2>
       <p className="hint">
-        Friends and history are kept on your server. Export a copy to back them up.
+        {server.status === 'local' || server.canImport
+          ? 'Everything stays on this device. Export a copy to back it up or move it to another device.'
+          : 'Friends and history are kept on your server. Export a copy to back them up.'}
       </p>
       <div className="btns">
         <button type="button" onClick={onExport}>

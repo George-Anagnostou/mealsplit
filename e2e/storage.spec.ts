@@ -215,6 +215,33 @@ test.describe('history', () => {
     await expect(page.locator('.history .meal')).toHaveCount(1);
   });
 
+  test('static hosting keeps meals, friends and export available after reload', async ({
+    page,
+  }) => {
+    // nginx returns the app shell for unknown routes, including the health check.
+    await page.route('**/api/health', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+    );
+    await dinner(page);
+    await page.getByRole('button', { name: 'New bill' }).click();
+    await page.reload();
+    await tab(page, 'People').click();
+    await expect(page.locator('.friend', { hasText: 'Sam' })).toBeVisible();
+    await tab(page, 'History').click();
+    await expect(page.locator('.history .meal')).toContainText('Burger night');
+    await expect(page.getByText(/Everything stays on this device/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export' })).toBeVisible();
+    expect(await stored(page, 'mealsplit.imported')).toBeNull();
+  });
+
+  test('an imported device reports an unreachable server', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('mealsplit.imported', '1'));
+    await page.route('**/api/health', (route) => route.abort());
+    await page.goto('/');
+    await tab(page, 'History').click();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+
   test('the server keeps every meal, beyond the old limit of 20', async ({ page }) => {
     // 22 bills through the real UI: ~20s in WebKit on a busy machine, close to the 30s default.
     test.slow();

@@ -128,7 +128,7 @@ export function HistoryView() {
   const server = useServer();
   const [open, setOpen] = useState<string | null>(null);
 
-  if (server.status !== 'online') {
+  if (server.status === 'checking' || server.status === 'offline') {
     return (
       <div className="card">
         {server.status === 'checking' ? (
@@ -192,7 +192,7 @@ export function HistoryView() {
         ) : (
           <p className="hint">
             Nothing yet. A bill is saved here when you tap “Save to history” on the Split step or
-            start a new bill.
+            start a new bill.{server.status === 'local' && ' The last 20 are kept.'}
           </p>
         )}
       </div>

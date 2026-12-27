@@ -14,7 +14,7 @@ import { api, type Contact } from './api';
 import { isImported, localSaved, markImported } from './local';
 import { importPayload, type ServerMeal, toServerMeal } from './records';
 
-export type ServerStatus = 'checking' | 'online' | 'offline';
+export type ServerStatus = 'checking' | 'local' | 'online' | 'offline';
 
 interface ServerApi {
   status: ServerStatus;
@@ -56,7 +56,11 @@ export function ServerProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      if (!navigator.onLine || !(await api.health())) throw new Error('offline');
+      if (!navigator.onLine || !(await api.health())) {
+        // Static hosts have no API. Only an imported device depends on a server for history.
+        setStatus(isImported() ? 'offline' : 'local');
+        return;
+      }
       const offer = localSaved(local.current);
       if (!offer) {
         // Nothing to import: the phone's old copy is no longer needed.
