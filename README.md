@@ -1,6 +1,8 @@
 # mealsplit
 
-A tiny static web app for splitting a food bill with friends and requesting payment. No backend, no accounts. Everything (your details, friends, current bill, recent meals) stays in your browser's localStorage.
+A tiny web app for splitting a food bill with friends and requesting payment. On the public static sites, everything (your details, friends, current bill, recent meals) stays in your browser's localStorage.
+
+The optional [private Go server](server/README.md) stores contacts, meal history and payment status in SQLite. It is intended for a trusted private network and has no user accounts. The public deployment serves static files only.
 
 ![mealsplit on a phone](screenshot.png)
 
@@ -76,7 +78,7 @@ Parser tests cover unit quantities, integer/decimal/signed prices, literal names
 
 ### End-to-end smoke test
 
-Playwright drives a production build (`vite preview`, port 4173, started automatically) on an iPhone 14 profile in **WebKit**, plus a Pixel 7 profile in Chromium. It walks Example → friends → assign (with fractional quantities and credits) → Split, checks Venmo amounts, draft-only copy, read-only rows, invalid/stale input, signed-price persistence, the manifest, offline scanning and the update flow.
+Playwright drives a production build (Go 1.27.3+ required, disposable database on port 4173, started automatically) on an iPhone 14 profile in **WebKit**, plus a Pixel 7 profile in Chromium. It walks Example → friends → assign (with fractional quantities and credits) → Split, checks Venmo amounts, draft-only copy, read-only rows, invalid/stale input, signed-price persistence, the manifest, offline scanning and the update flow.
 
 ```sh
 npx playwright install --with-deps webkit chromium   # once; --with-deps needs sudo on Linux
@@ -85,7 +87,7 @@ npm run test:e2e -- --project=iphone-webkit          # one browser
 npx playwright show-report                           # after a failure
 ```
 
-`e2e/storage.spec.ts` seeds old v1 localStorage and checks it migrates, then covers history (save, re-open read-only, duplicate, the 20 cap), New bill keeping friends ticked, corrupt and future data, a full-storage notice, tab persistence, and export, import and clear all.
+`e2e/storage.spec.ts` seeds old v1 localStorage and checks it migrates, then covers history (save, re-open read-only, duplicate, static hosting and server storage beyond 20 meals), New bill keeping friends ticked, corrupt and future data, a full-storage notice, tab persistence, and export, import and clear all.
 
 `e2e/flow.spec.ts` covers the step bar and Back/Next, multi-select and "everyone" assignment, undo, unassigned warnings, source-only corrections, and a 44px tap-target check. `e2e/a11y.spec.ts` runs `@axe-core/playwright` (pinned) on every step in light and dark.
 
@@ -110,7 +112,7 @@ One step bar across the top (Receipt → People → Assign → Split) shows wher
 
 ## Saved data
 
-All of it lives on your device, in `localStorage`, and only `src/storage/` touches it (a unit test enforces that).
+On static hosts, all of it lives on your device, in `localStorage`, and only `src/storage/` touches it (a unit test enforces that).
 
 - **What is kept:** payment details, saved friends, current input and parsed draft (including quantities, signed unit prices and assignments), the last 20 meals, and the current step. Undo history is not saved.
 - **New bill** saves the current bill to history (empty bills are skipped) and starts a fresh one **with the same friends ticked**: the same people usually eat together, so you only change what is different. Friends are never removed by a new bill.

@@ -118,8 +118,11 @@ export function PeopleView() {
       <div className="card">
         <h2>Friends</h2>
         <p className="hint">
-          {server.status === 'offline' ? 'Can’t reach the server.' : 'Saved on your server.'} Tick
-          who’s at this meal. A new bill starts with the same people ticked, so you only change
+          {server.status === 'offline' && 'Can’t reach the server. '}
+          {server.status === 'online' && !server.canImport
+            ? 'Saved on your server.'
+            : 'Saved on this device.'}{' '}
+          Tick who’s at this meal. A new bill starts with the same people ticked, so you only change
           what’s different.
         </p>
         <div>
