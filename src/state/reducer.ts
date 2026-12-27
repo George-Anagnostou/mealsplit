@@ -3,7 +3,7 @@ import type { TipMode } from '../core/split';
 import { newBill } from './defaults';
 import { saveCurrent } from './history';
 import type { Stamp } from './ids';
-import type { AppState, Bill, EditableField, Friend, Item, Tab } from './types';
+import type { AppState, Bill, EditableField, Friend, Item, Meal, Tab } from './types';
 
 /** How many steps back Undo can go. */
 export const UNDO_LIMIT = 30;
@@ -35,6 +35,8 @@ export type Action =
   | { type: 'importState'; state: AppState }
   /** Clear all data: back to a fresh app. */
   | { type: 'resetAll'; state: AppState }
+  /** History and friends as the server has them. */
+  | { type: 'loadServer'; people: Friend[]; history: Meal[] }
   | { type: 'setMe'; field: 'name' | 'venmo' | 'contact'; value: string }
   | { type: 'addFriend'; friend: Friend }
   | { type: 'editFriend'; id: string; field: 'name' | 'venmo' | 'contact'; value: string }
@@ -161,6 +163,8 @@ export function reducer(s: AppState, a: Action): AppState {
       return { ...a.state, tab: s.tab, undo: [] };
     case 'resetAll':
       return a.state;
+    case 'loadServer':
+      return { ...s, people: a.people, history: a.history };
     case 'setMe':
       return { ...s, me: { ...s.me, [a.field]: a.value } };
     case 'addFriend':

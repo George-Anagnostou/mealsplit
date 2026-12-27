@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { addFriend, assign, parseText, tab } from './helpers';
 
 test('unit prices, literal labels, and credits form read-only draft rows', async ({ page }) => {
