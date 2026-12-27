@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixtures';
 import { addFriend, assign, parseText, tab } from './helpers';
 
 const ITEMS = 'Burrito Bowl   $12.00\nChips   $6.00\nSoda   $3.00';

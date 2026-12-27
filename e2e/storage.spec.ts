@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixtures';
 import { addFriend, assign, parseText, tab } from './helpers';
 
 // What the app saved before there was a version: one object under "mealsplit.v1".
@@ -215,7 +215,7 @@ test.describe('history', () => {
     await expect(page.locator('.history .meal')).toHaveCount(1);
   });
 
-  test('only the last 20 meals are kept', async ({ page }) => {
+  test('the server keeps every meal, beyond the old limit of 20', async ({ page }) => {
     // 22 bills through the real UI: ~20s in WebKit on a busy machine, close to the 30s default.
     test.slow();
     await page.goto('/');
@@ -225,9 +225,9 @@ test.describe('history', () => {
     }
     await tab(page, 'History').click();
     const rows = page.locator('.history .meal');
-    await expect(rows).toHaveCount(20);
+    await expect(rows).toHaveCount(22);
     await expect(rows.first()).toContainText('Meal 22');
-    await expect(rows.last()).toContainText('Meal 3');
+    await expect(rows.last()).toContainText('Meal 1');
   });
 });
 

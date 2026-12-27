@@ -8,6 +8,7 @@ import {
   useReducer,
   useState,
 } from 'react';
+import { isImported } from '../server/local';
 import {
   storage as browserStorage,
   type LoadIssue,
@@ -37,14 +38,19 @@ export function StoreProvider({
   children: ReactNode;
   storage?: Storage;
 }) {
-  const [loaded] = useState(() => storage.load());
+  const [loaded] = useState(() => {
+    const l = storage.load();
+    // Once imported, history lives on the server only.
+    // (Friends stay saved on the phone too: the draft's assignments refer to them by id.)
+    return isImported() ? { ...l, state: { ...l.state, history: [] } } : l;
+  });
   const [state, dispatch] = useReducer(reducer, loaded.state);
   const [loadIssue, setLoadIssue] = useState(loaded.issue);
   const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null);
   const [saveDismissed, setSaveDismissed] = useState(false);
 
   useEffect(() => {
-    const r = storage.save(state);
+    const r = storage.save(isImported() ? { ...state, history: [] } : state);
     setSaveFailure(r.ok ? null : r.reason);
     // Once saving works again, a later failure deserves a fresh notice.
     if (r.ok) setSaveDismissed(false);
