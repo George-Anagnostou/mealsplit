@@ -9,6 +9,7 @@ test('server history protects shared contacts and reports payment errors', async
   await page.goto('/');
   await parseText(page, 'Pizza 12.00');
   await addFriend(page, 'Sam');
+  await page.getByRole('button', { name: /Split equally with me/ }).click();
   await page.getByRole('button', { name: 'New bill' }).click();
   await tab(page, 'History').click();
   await expect(page.getByRole('button', { name: 'Refresh history' })).toBeEnabled();

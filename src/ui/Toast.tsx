@@ -55,9 +55,10 @@ async function writeClipboard(text: string): Promise<void> {
     document.body.appendChild(ta);
     ta.select();
     try {
-      document.execCommand('copy');
-    } catch {}
-    ta.remove();
+      if (!document.execCommand('copy')) throw new Error('Copy failed');
+    } finally {
+      ta.remove();
+    }
   }
 }
 
@@ -66,8 +67,12 @@ export function useCopy(): (text: string, message?: string) => Promise<void> {
   const toast = useToast();
   return useCallback(
     async (text, message = 'Copied') => {
-      await writeClipboard(text);
-      toast(message);
+      try {
+        await writeClipboard(text);
+        toast(message);
+      } catch {
+        window.prompt('Copy this text:', text);
+      }
     },
     [toast],
   );

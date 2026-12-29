@@ -94,7 +94,7 @@ function bill(v: unknown, people: Friend[], ctx: Ctx): Bill {
     tipPct: Math.max(0, num(src.tipPct)),
     tipAmtC: cents(src.tipAmtC),
     feesEven: src.feesEven === true,
-    here: strings(src.here).filter((id) => ids.has(id)),
+    here: [...new Set(strings(src.here).filter((id) => ids.has(id)))],
     parsedTotalC:
       typeof src.parsedTotalC === 'number' && Number.isFinite(src.parsedTotalC)
         ? src.parsedTotalC

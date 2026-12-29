@@ -23,6 +23,26 @@ Every row uses the same allocation rule. Tax, tip, fees and discounts are ordina
 
 ## Input format
 
+**Fast path:** save friends once in People. Paste these rows and tap **Review requests**:
+
+```text
+Soup 10 | Sam
+2x Taco 4 | Me, Alex
+Tax 1.80 | Me, Sam, Alex
+Tip 3 | Me, Sam, Alex
+```
+
+Every row needs an explicit list if any row uses `|`. Use `Me` for yourself,
+unique saved names (case insensitive) or `@handle` to disambiguate. Review the
+amounts and destinations before sending. The first individual request action on
+a fully assigned live draft saves the meal. Confirm in the payment app, then
+mark Requested or Paid in History. Opening a link cannot tell us whether you sent it.
+Use **Format & AI prompt** for a reusable formatting instruction. The prompt
+contains no address book data. For plain rows, **Parse & choose people** lets
+you split equally with the selected group or continue to manual assignment.
+
+### Plain rows
+
 ```text
 [quantity] name signed-unit-price
 ```

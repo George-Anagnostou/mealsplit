@@ -9,7 +9,7 @@ export function ItemsCard() {
       <h2>Draft items</h2>
       {draftIsStale(bill) ? (
         <p className="hint" role="status">
-          Input changed. Parse text to update the draft before assigning or splitting.
+          Input changed. Review the new text before continuing.
         </p>
       ) : bill.items.length ? (
         <>

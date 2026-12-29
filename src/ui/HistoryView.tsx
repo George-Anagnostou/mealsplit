@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fmt } from '../core/money';
 import { api } from '../server/api';
-import { balances, type MealPerson } from '../server/records';
+import { balances, type MealPerson, owedC } from '../server/records';
 import { useServer } from '../server/ServerProvider';
 import { freshStamp } from '../state/ids';
 import { mealState, mealSummary, prettyDate } from '../state/selectors';
@@ -24,15 +24,17 @@ function Payments({ mealId, people }: { mealId: string; people: MealPerson[] }) 
       setSaving(false);
     }
   };
-  if (!people.length) return null;
+  const payable = people.filter((p) => p.shareC > 0 || p.paidAt !== null);
+  if (!payable.length) return null;
   return (
     <div className="card">
       <h2>Paid back</h2>
       <ul className="pays">
-        {people.map((p) => (
+        {payable.map((p) => (
           <li key={p.personId}>
             <span className="nm">
               {p.name || '?'} <small>{fmt(p.shareC)}</small>
+              {p.paidAt !== null && owedC(p) > 0 && <small> · {fmt(owedC(p))} left</small>}
             </span>
             <label className="check">
               <input
@@ -46,7 +48,7 @@ function Payments({ mealId, people }: { mealId: string; people: MealPerson[] }) 
             <label className="check">
               <input
                 type="checkbox"
-                checked={p.paidAt !== null}
+                checked={p.paidAt !== null && owedC(p) <= 0}
                 disabled={saving || server.pending}
                 onChange={(e) => void update(p, { paid: e.target.checked })}
               />
@@ -218,8 +220,7 @@ export function HistoryView() {
             {state.history.map((m) => {
               const s = mealSummary(m, state.me.name);
               const saved = byID.get(s.id);
-              const unpaid =
-                saved?.people.filter((p) => p.paidAt === null && p.shareC > 0).length ?? 0;
+              const unpaid = saved?.people.filter((p) => owedC(p) > 0).length ?? 0;
               return (
                 <li key={s.id}>
                   <button type="button" className="meal" onClick={() => setOpen(s.id)}>

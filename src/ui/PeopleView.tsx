@@ -40,7 +40,7 @@ function FriendRow({ friend, here }: { friend: Friend; here: boolean }) {
             disabled={!draft.name.trim()}
             onClick={() => {
               for (const field of ['name', 'venmo', 'contact'] as const) {
-                const value = draft[field].trim();
+                const value = field === 'venmo' ? cleanVenmo(draft.venmo) : draft[field].trim();
                 if (value !== friend[field])
                   dispatch({ type: 'editFriend', id: friend.id, field, value });
               }
@@ -112,7 +112,8 @@ export function PeopleView() {
 
   return (
     <>
-      <div className="card">
+      <details className="card">
+        <summary>My payment details</summary>
         <h2>Me</h2>
         <p className="hint">
           You aren’t charged. These details go in the messages you send so friends know where to pay
@@ -137,7 +138,7 @@ export function PeopleView() {
             <input value={me.contact} placeholder="optional" onChange={setMe('contact')} />
           </label>
         </div>
-      </div>
+      </details>
       <div className="card">
         <h2>Friends</h2>
         <p className="hint">
@@ -147,9 +148,23 @@ export function PeopleView() {
               ? 'Saving…'
               : 'Saved on your server.'
             : 'Saved on this device.'}{' '}
-          Tick who’s at this meal. A new bill starts with the same people ticked, so you only change
-          what’s different.
+          Select everyone sharing this bill.
         </p>
+        {bill.here.length > 0 &&
+          bill.items.length > 0 &&
+          bill.raw === bill.parsedRaw &&
+          bill.items.every((it) => !it.who.length) && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                dispatch({ type: 'assignAll', ids: ['me', ...bill.here] });
+                dispatch({ type: 'setTab', tab: 'split' });
+              }}
+            >
+              Split equally with me · {bill.here.length + 1} people
+            </button>
+          )}
         <div>
           {people.length ? (
             people.map((p) => <FriendRow key={p.id} friend={p} here={bill.here.includes(p.id)} />)

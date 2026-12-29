@@ -1,11 +1,12 @@
 // mealsplit-server: serves the built app and keeps history and contacts in SQLite.
-// Meant to listen on localhost behind "tailscale serve".
+// Loopback for local use, or a protected socket behind Tailscale Serve.
 package main
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"log"
@@ -45,7 +46,10 @@ CREATE TABLE IF NOT EXISTS meal_people (
   paid_at INTEGER,
   paid_cents INTEGER,
   PRIMARY KEY (meal_id, person_id)
-);`
+);
+CREATE INDEX IF NOT EXISTS meals_history ON meals(saved_at DESC,id);
+CREATE INDEX IF NOT EXISTS contacts_name ON contacts(name,id);
+CREATE INDEX IF NOT EXISTS participant_history ON meal_people(person_id,meal_id);`
 
 type Contact struct {
 	ID      string `json:"id"`
@@ -85,8 +89,30 @@ func openDB(file string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(schema)
-	return db, err
+	tx, err := db.Begin()
+	if err == nil {
+		var version int
+		if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err == nil {
+			switch version {
+			case 0:
+				_, err = tx.Exec(schema + "PRAGMA user_version=1;")
+			case 1:
+				// Current schema.
+			default:
+				err = errors.New("unsupported database version; check the server release")
+			}
+		}
+		if err == nil {
+			err = tx.Commit()
+		} else {
+			tx.Rollback()
+		}
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -272,7 +298,9 @@ func saveMealTx(tx *sql.Tx, m Meal) error {
 	for _, p := range m.People {
 		keep[p.PersonID] = true
 		if _, err := tx.Exec(`INSERT INTO meal_people (meal_id, person_id, name, share_cents) VALUES (?, ?, ?, ?)
-			ON CONFLICT(meal_id, person_id) DO UPDATE SET name = excluded.name, share_cents = excluded.share_cents`,
+			ON CONFLICT(meal_id, person_id) DO UPDATE SET name = excluded.name,
+			requested_at = CASE WHEN share_cents = excluded.share_cents THEN requested_at END,
+			share_cents = excluded.share_cents`,
 			m.ID, p.PersonID, p.Name, p.ShareC); err != nil {
 			return err
 		}
@@ -323,17 +351,38 @@ func validMeal(m *Meal) bool {
 		snapshot.SavedAt != m.SavedAt || len(snapshot.Bill.Items) == 0 || snapshot.Bill.Here == nil || snapshot.People == nil {
 		return false
 	}
+	itemIDs := map[string]bool{}
 	for _, item := range snapshot.Bill.Items {
-		if item.ID == "" || item.Cents == nil || item.Who == nil {
+		if item.ID == "" || itemIDs[item.ID] || item.Cents == nil || item.Who == nil {
 			return false
 		}
+		itemIDs[item.ID] = true
+	}
+	// Historical participants are snapshots: removing a contact must not
+	// invalidate earlier events. Require one matching ledger row per guest.
+	names := map[string]string{}
+	for _, c := range snapshot.People {
+		if _, duplicate := names[c.ID]; duplicate || c.ID == "" || c.ID == "me" {
+			return false
+		}
+		names[c.ID] = c.Name
+	}
+	if len(names) != len(m.People) || len(names) != len(snapshot.Bill.Here) {
+		return false
 	}
 	seen := map[string]bool{}
-	for _, p := range m.People {
-		if p.PersonID == "" || seen[p.PersonID] || (p.PaidC != nil && *p.PaidC < 0) {
+	for _, id := range snapshot.Bill.Here {
+		if seen[id] {
 			return false
 		}
-		seen[p.PersonID] = true
+		seen[id] = true
+	}
+	for _, p := range m.People {
+		name, ok := names[p.PersonID]
+		if !ok || name != p.Name || !seen[p.PersonID] || (p.PaidC != nil && *p.PaidC < 0) {
+			return false
+		}
+		delete(seen, p.PersonID)
 	}
 	return true
 }
@@ -391,7 +440,7 @@ func (s *server) updatePerson(w http.ResponseWriter, r *http.Request) {
 	result, err := s.db.Exec(`UPDATE meal_people SET
 		requested_at = CASE ?1 WHEN 1 THEN COALESCE(requested_at,?4) WHEN 0 THEN NULL ELSE requested_at END,
 		paid_at = CASE ?2 WHEN 1 THEN COALESCE(paid_at,?4) WHEN 0 THEN NULL ELSE paid_at END,
-		paid_cents = CASE ?2 WHEN 1 THEN COALESCE(?3,paid_cents,share_cents) WHEN 0 THEN NULL ELSE COALESCE(?3,paid_cents) END
+		paid_cents = CASE ?2 WHEN 1 THEN COALESCE(?3,max(0,share_cents)) WHEN 0 THEN NULL ELSE COALESCE(?3,paid_cents) END
 		WHERE meal_id=?5 AND person_id=?6`, in.Requested, in.Paid, in.PaidC, now, mealID, personID)
 	if err != nil {
 		dbFail(w, err)

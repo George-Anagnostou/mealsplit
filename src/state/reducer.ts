@@ -13,7 +13,7 @@ export type Action =
   /**
    * Replace a complete draft from its source text. The previous bill is kept for Undo.
    */
-  | { type: 'applyParsed'; parsed: ParsedReceipt; ids: string[] }
+  | { type: 'applyParsed'; parsed: ParsedReceipt; ids: string[]; assignments?: string[][] }
   /** Forget which amounts were edited by hand, so the next parse fills them all in. */
   | { type: 'forgetEdits' }
   | { type: 'addItem'; id: string }
@@ -97,7 +97,10 @@ export function reducer(s: AppState, a: Action): AppState {
         ...b,
         raw: p.source,
         parsedRaw: p.source,
-        items: p.items.map((i, n) => ({ ...i, id: a.ids[n], who: [] })),
+        here: a.assignments
+          ? [...new Set(a.assignments.flat())].filter((id) => id !== 'me')
+          : b.here,
+        items: p.items.map((i, n) => ({ ...i, id: a.ids[n], who: a.assignments?.[n] ?? [] })),
         // These fields remain readable for old saved meals only. New bills use ordinary rows.
         taxC: 0,
         feesC: 0,

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
+import { FORMAT_PROMPT, parseAssigned } from '../core/assigned';
 import { type ParseError, parseReceipt } from '../core/parser';
 import { ScanCancelled, scanReceipt } from '../ocr/ocr';
 import { uid } from '../state/ids';
 import { useAppState, useDispatch } from '../state/store';
-import { useToast } from './Toast';
+import { useCopy, useToast } from './Toast';
 
 const EXAMPLE = `3x burger $10.00
 1 fries 3
@@ -11,7 +12,8 @@ tip $3.22
 discount -$2`;
 
 export function ReceiptInput() {
-  const { bill } = useAppState();
+  const { bill, people } = useAppState();
+  const copy = useCopy();
   const dispatch = useDispatch();
   const toast = useToast();
   const [errors, setErrors] = useState<ParseError[]>([]);
@@ -20,13 +22,18 @@ export function ReceiptInput() {
   );
   const scan = useRef<AbortController | null>(null);
 
-  const parse = (text: string) => {
-    const parsed = parseReceipt(text);
+  const parse = (text: string, advance = false) => {
+    const named = text.includes('|') ? parseAssigned(text, people) : null;
+    const parsed = named?.parsed ?? parseReceipt(text);
     setErrors(parsed.errors);
     if (parsed.errors.length) return;
     const ids = parsed.items.map(uid);
     const replaced = bill.items.length > 0;
-    dispatch({ type: 'applyParsed', parsed, ids });
+    dispatch({ type: 'applyParsed', parsed, ids, assignments: named?.assignments });
+    if (named || advance) {
+      dispatch({ type: 'setTab', tab: named ? 'split' : 'people' });
+      return;
+    }
     const n = parsed.items.length;
     toast(
       `${n} draft item${n === 1 ? '' : 's'}${replaced ? '. Assign these rows again' : ''}`,
@@ -70,16 +77,22 @@ export function ReceiptInput() {
   const scanning = ocr?.busy === true;
 
   return (
-    <div className="card">
-      <h2>Receipt</h2>
+    <form
+      className="card"
+      id="parse-receipt"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!scanning) parse(bill.raw, true);
+      }}
+    >
+      <h2>Paste receipt text</h2>
       <p className="hint" id="receipt-format">
-        One row: <code>[quantity] name unit-price</code>. For example, <code>2x burger 10</code>.
-        Use negative prices for credits: <code>discount -2</code>. Every row is assigned the same
-        way, including tax and tip. Remove printed subtotal and total lines to avoid counting twice.
+        <code>2x burger 10</code> or <code>2x burger 10 | Me, Sam</code>. Add saved names to every
+        row to skip manual assignment.
       </p>
       <textarea
         rows={6}
-        placeholder={'2x burger $10.00\n1 fries 3\ntip $3.22'}
+        placeholder={'Burger 12 | Sam\nFries 5 | Me, Sam\nTip 3 | Me, Sam'}
         aria-label="Receipt text"
         aria-describedby="receipt-format"
         aria-invalid={errors.length > 0}
@@ -91,14 +104,16 @@ export function ReceiptInput() {
         }}
       />
       <div className="btns">
-        <button
-          type="button"
-          className="primary"
-          disabled={scanning}
-          onClick={() => parse(bill.raw)}
-        >
-          Parse text
-        </button>
+        {!bill.raw.includes('|') && (
+          <button
+            type="button"
+            className="primary"
+            disabled={scanning}
+            onClick={() => parse(bill.raw)}
+          >
+            Parse text
+          </button>
+        )}
         <label className="btn" aria-disabled={scanning}>
           📷 Scan photo
           <input
@@ -117,6 +132,17 @@ export function ReceiptInput() {
           Example
         </button>
       </div>
+      <details className="format-help">
+        <summary>Format &amp; AI prompt</summary>
+        <p className="hint">{FORMAT_PROMPT}</p>
+        <button
+          type="button"
+          className="small"
+          onClick={() => copy(FORMAT_PROMPT, 'Prompt copied')}
+        >
+          Copy prompt
+        </button>
+      </details>
       {ocr && (
         <div className="status" role="status" aria-live="polite">
           <div className="statusrow">
@@ -154,6 +180,6 @@ export function ReceiptInput() {
           </ul>
         </div>
       )}
-    </div>
+    </form>
   );
 }
