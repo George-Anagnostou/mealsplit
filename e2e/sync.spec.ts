@@ -1,6 +1,10 @@
 import { expect, test } from './fixtures';
 import { addFriend, parseText, tab } from './helpers';
 
+// WebKit can bypass Playwright routing once the service worker takes control.
+// Keep API requests observable here; pwa.spec.ts exercises the real worker.
+test.use({ serviceWorkers: 'block' });
+
 test('server history protects shared contacts and reports payment errors', async ({ page }) => {
   await page.goto('/');
   await parseText(page, 'Pizza 12.00');
@@ -13,7 +17,9 @@ test('server history protects shared contacts and reports payment errors', async
   await page.locator('.history .meal').click();
   const paid = page.getByRole('checkbox', { name: 'Paid', exact: true });
   await page.route('**/people/*', (r) => r.abort());
+  const failedPayment = page.waitForEvent('requestfailed', (r) => r.method() === 'PATCH');
   await paid.click();
+  await failedPayment;
   await expect(page.getByText(/Could not confirm payment/)).toBeVisible();
   await expect(paid).not.toBeChecked();
   await page.unroute('**/people/*');
@@ -61,7 +67,12 @@ test('a failed save survives a reload and retries without duplicates', async ({ 
   await page.goto('/');
   await parseText(page, 'Lunch 5.00');
   await addFriend(page, 'Sam');
+  const failedSave = page.waitForEvent(
+    'requestfailed',
+    (r) => r.method() === 'PUT' && r.url().includes('/api/meals/'),
+  );
   await page.getByRole('button', { name: 'New bill' }).click();
+  await failedSave;
   await tab(page, 'History').click();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await page.unroute('**/api/meals/*');
