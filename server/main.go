@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -459,6 +461,10 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	name := filepath.Join(s.web, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
 	if info, err := os.Stat(name); err == nil && !info.IsDir() {
+		// The isolated service has no system MIME database.
+		if filepath.Ext(name) == ".webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
 		if strings.HasSuffix(name, "index.html") {
 			// ServeFile redirects /index.html to ./, and a redirected response can't be served
 			// from the service worker's cache, so write the file directly.
@@ -515,7 +521,38 @@ func sameOrigin(next http.Handler) http.Handler {
 	})
 }
 
+// Only use this handler behind Tailscale Serve on the root-owned Unix socket.
+// Serve replaces the identity and forwarded host headers and strips /meals/.
+func privateHandler(next http.Handler, owner, host string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		if owner == "" || host == "" || r.Header.Get("Tailscale-User-Login") != owner ||
+			r.Header.Get("Tailscale-Funnel-Request") != "" ||
+			r.Header.Get("X-Forwarded-Proto") != "https" ||
+			!strings.EqualFold(strings.TrimSuffix(r.Header.Get("X-Forwarded-Host"), ":443"), host) {
+			fail(w, http.StatusForbidden, "private service")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			origin := r.Header.Get("Origin")
+			if origin != "" && origin != "https://"+host {
+				fail(w, http.StatusForbidden, "unexpected origin")
+				return
+			}
+			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+				fail(w, http.StatusForbidden, "unexpected request site")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func main() {
+	private := flag.Bool("private", false, "require a systemd Unix socket and Tailscale Serve owner identity")
 	addr := flag.String("addr", "127.0.0.1:8080", "address to listen on")
 	dbFile := flag.String("db", "mealsplit.db", "SQLite file")
 	web := flag.String("web", "./dist", "built frontend directory")
@@ -526,6 +563,27 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{db: db, web: *web}
+	if *private {
+		owner, host := os.Getenv("MEALSPLIT_OWNER"), os.Getenv("MEALSPLIT_HOST")
+		if owner == "" || host == "" || os.Getenv("LISTEN_FDS") != "1" || os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
+			log.Fatal("private mode requires owner, hostname, and one systemd socket")
+		}
+		f := os.NewFile(3, "mealsplit.socket")
+		listener, err := net.FileListener(f)
+		f.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if listener.Addr().Network() != "unix" {
+			log.Fatal("private mode requires a Unix socket")
+		}
+		srv := &http.Server{
+			Handler:           privateHandler(s.routes(), owner, host),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+			WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second,
+		}
+		log.Fatal(srv.Serve(listener))
+	}
 	log.Printf("mealsplit on http://%s (db %s, web %s)", *addr, *dbFile, *web)
 	log.Fatal(http.ListenAndServe(*addr, s.routes()))
 }

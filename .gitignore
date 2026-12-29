@@ -12,5 +12,6 @@ test-results/
 coverage/
 *.pem
 server/mealsplit-server
+/mealsplit-server
 *.db
 *.db-*
