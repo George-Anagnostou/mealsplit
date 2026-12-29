@@ -83,7 +83,7 @@ test('select several items, then tap people once for all of them', async ({ page
 test('split among everyone: one item, the rest, and everything', async ({ page }) => {
   await ready(page);
   await row(page, 'Chips').getByRole('button', { name: 'Split Chips among everyone' }).click();
-  await expect(row(page, 'Chips')).toContainText('Shared by George, Sam, Alex');
+  await expect(row(page, 'Chips')).toContainText('Shared by Me, Sam, Alex');
   await expect(page.locator('.banner')).toContainText('2 items not assigned');
 
   await page.getByRole('button', { name: 'Split the rest among everyone' }).click();

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { useServer } from '../server/ServerProvider';
 import { titleOf } from '../state/flow';
 import { freshStamp } from '../state/ids';
+import { draftIsStale } from '../state/selectors';
 import { useAppState, useDispatch } from '../state/store';
 import type { Tab } from '../state/types';
 import { AssignView } from './AssignView';
@@ -17,6 +19,7 @@ export function App() {
   const { bill, tab } = useAppState();
   const dispatch = useDispatch();
   const toast = useToast();
+  const server = useServer();
   const setTab = (t: Tab) => dispatch({ type: 'setTab', tab: t });
   // Bumped on "New bill" so the Receipt view drops its transient notices.
   const [epoch, setEpoch] = useState(0);
@@ -36,16 +39,26 @@ export function App() {
   }, [tab]);
 
   const newBill = () => {
-    // Nothing is lost: the bill goes to History, and the same friends stay ticked.
+    const stale = draftIsStale(bill);
+    if (
+      stale &&
+      !confirm('Discard unparsed changes and start a new bill? This draft will not be saved.')
+    )
+      return;
     dispatch({ type: 'newBill', stamp: freshStamp() });
     setEpoch((n) => n + 1);
     setTab('receipt');
-    if (bill.items.length) toast('Saved to history. New bill started');
+    if (!stale && bill.items.length)
+      toast(
+        server.status === 'local' || server.canImport
+          ? 'Saved to history. New bill started'
+          : 'New bill started',
+      );
   };
 
   const save = () => {
     dispatch({ type: 'finishBill', now: Date.now() });
-    toast('Saved to history');
+    toast(server.status === 'local' || server.canImport ? 'Saved to history' : 'Added to history');
   };
 
   return (
@@ -73,6 +86,20 @@ export function App() {
       </header>
 
       <Notices />
+      {server.pending && (
+        <div className="banner" role="status">
+          {!server.durable
+            ? 'Changes are only in memory. Keep this tab open.'
+            : server.status === 'offline'
+              ? 'Changes waiting to sync.'
+              : 'Saving changes…'}
+          {server.status === 'offline' && tab !== 'history' && (
+            <button type="button" className="small" onClick={() => void server.refresh()}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
 
       <main id="main" className={tab}>
         <h1 ref={heading} tabIndex={-1}>

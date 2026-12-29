@@ -2,7 +2,7 @@
 
 A tiny web app for splitting a food bill with friends and requesting payment. On the public static sites, everything (your details, friends, current bill, recent meals) stays in your browser's localStorage.
 
-The optional [private Go server](server/README.md) stores contacts, meal history and payment status in SQLite. It is intended for a trusted private network and has no user accounts. The public deployment serves static files only.
+**[Run your own Mealsplit](server/README.md)** with one Go binary, the built frontend and SQLite. Use localhost for a single computer or Tailscale Serve for your personal devices. Private mode checks one Tailscale login. The public deployment serves static files only.
 
 ![mealsplit on a phone](screenshot.png)
 
@@ -17,7 +17,7 @@ The optional [private Go server](server/README.md) stores contacts, meal history
    - **Copy · Zelle** / **Copy message**: clipboard text (Zelle has no request deep links)
    - **Copy summary for the group**
    - **Save to history**: keeps this meal in the list on the History tab
-5. **History**: your last 20 meals (date, place or first item, total, people). Tap one to re-open it read-only, or duplicate it into a new bill. Also home to **Your data**: export, import, clear all.
+5. **History**: reopen or duplicate saved meals. Static mode keeps the last 20 on the device, with export, import and clear. Server mode keeps all saved meals, tracks payments and supports exporting server records and deleting individual meals.
 
 Every row uses the same allocation rule. Tax, tip, fees and discounts are ordinary names, not special adjustments. Cents use the largest-remainder method (including negative amounts), so shares reconcile to the **draft subtotal**. That amount is calculated from the entered rows, not verified against a receipt.
 

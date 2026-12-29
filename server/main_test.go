@@ -31,7 +31,7 @@ func call(t *testing.T, h http.Handler, method, path string, body any) *httptest
 func mealJSON(id string) map[string]any {
 	return map[string]any{
 		"id": id, "savedAt": 1000, "title": "Dinner", "date": "2026-12-01",
-		"data": map[string]any{"savedAt": 1000, "bill": map[string]any{"id": id}},
+		"data": map[string]any{"savedAt": 1000, "people": []Contact{}, "bill": map[string]any{"id": id, "here": []string{}, "items": []any{map[string]any{"id": "a", "who": []string{}, "cents": 3500}}}},
 		"people": []map[string]any{
 			{"personId": "sam", "name": "Sam", "shareC": 1500},
 			{"personId": "ana", "name": "Ana", "shareC": 2000},

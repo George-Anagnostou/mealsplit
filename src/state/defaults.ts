@@ -21,7 +21,7 @@ export const newBill = (stamp: Pick<Stamp, 'id' | 'today'>, here: string[] = [])
 });
 
 export const defaultState = (stamp: Pick<Stamp, 'id' | 'today'> = freshStamp()): AppState => ({
-  me: { name: 'George', venmo: '', contact: '' },
+  me: { name: 'Me', venmo: '', contact: '' },
   people: [],
   bill: newBill(stamp),
   history: [],

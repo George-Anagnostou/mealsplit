@@ -29,8 +29,8 @@ test('receipt → people → assign → split, and state survives a reload', asy
     await tab(page, 'Assign').click();
     await assign(page, 'burger', ['Sam', 'Alex']); // 3 burgers / 2 people = 1.5 each
     await expect(page.getByRole('group', { name: /burger/ })).toContainText('1.5 units each');
-    await assign(page, 'fries', ['George']);
-    await assign(page, 'tip', ['Sam', 'Alex', 'George']);
+    await assign(page, 'fries', ['Me']);
+    await assign(page, 'tip', ['Sam', 'Alex', 'Me']);
     await assign(page, 'discount', ['Sam', 'Alex']);
     await expect(page.locator('.banner')).toContainText('Everything is assigned');
   });

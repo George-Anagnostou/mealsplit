@@ -189,7 +189,12 @@ export function SplitBody({ state, onFix }: { state: AppState; onFix?: () => voi
         />
       ))}
       {meTotals && (
-        <PartyCard name={`${meName} (me)`} totals={meTotals} note={note} state={state} />
+        <PartyCard
+          name={meName === 'Me' ? 'Me' : `${meName} (me)`}
+          totals={meTotals}
+          note={note}
+          state={state}
+        />
       )}
       <div className="recon">
         Draft subtotal <b>{fmt(r.totalC)}</b>

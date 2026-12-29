@@ -72,7 +72,7 @@ describe('v1 -> v2 migration', () => {
     // And a `me` that is missing, null or the wrong type falls back to the defaults.
     for (const me of [undefined, null, 'x', 5, []]) {
       expect(normalizeState({ me }, mkCtx()).me).toEqual({
-        name: 'George',
+        name: 'Me',
         venmo: '',
         contact: '',
       });

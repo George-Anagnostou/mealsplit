@@ -12,8 +12,9 @@ type FriendField = 'name' | 'venmo' | 'contact';
 function FriendRow({ friend, here }: { friend: Friend; here: boolean }) {
   const dispatch = useDispatch();
   const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(friend);
   const edit = (field: FriendField) => (e: { target: { value: string } }) =>
-    dispatch({ type: 'editFriend', id: friend.id, field, value: e.target.value });
+    setDraft({ ...draft, [field]: e.target.value });
 
   if (editing) {
     return (
@@ -21,20 +22,35 @@ function FriendRow({ friend, here }: { friend: Friend; here: boolean }) {
         <div className="grid">
           <label>
             Name
-            <input value={friend.name} onChange={edit('name')} />
+            <input value={draft.name} onChange={edit('name')} required />
           </label>
           <label>
             Venmo
-            <input value={friend.venmo} onChange={edit('venmo')} autoCapitalize="none" />
+            <input value={draft.venmo} onChange={edit('venmo')} autoCapitalize="none" />
           </label>
           <label className="span">
             Phone or email
-            <input value={friend.contact} onChange={edit('contact')} />
+            <input value={draft.contact} onChange={edit('contact')} />
           </label>
         </div>
         <div className="btns">
-          <button type="button" className="primary small" onClick={() => setEditing(false)}>
+          <button
+            type="button"
+            className="primary small"
+            disabled={!draft.name.trim()}
+            onClick={() => {
+              for (const field of ['name', 'venmo', 'contact'] as const) {
+                const value = draft[field].trim();
+                if (value !== friend[field])
+                  dispatch({ type: 'editFriend', id: friend.id, field, value });
+              }
+              setEditing(false);
+            }}
+          >
             Done
+          </button>
+          <button type="button" className="ghost small" onClick={() => setEditing(false)}>
+            Cancel
           </button>
           <button
             type="button"
@@ -68,7 +84,14 @@ function FriendRow({ friend, here }: { friend: Friend; here: boolean }) {
         <div className="nm">{friend.name}</div>
         <div className="sub">{sub}</div>
       </div>
-      <button type="button" className="ghost small" onClick={() => setEditing(true)}>
+      <button
+        type="button"
+        className="ghost small"
+        onClick={() => {
+          setDraft(friend);
+          setEditing(true);
+        }}
+      >
         Edit
       </button>
     </div>
@@ -98,7 +121,7 @@ export function PeopleView() {
         <div className="grid">
           <label>
             Name
-            <input value={me.name} placeholder="George" onChange={setMe('name')} />
+            <input value={me.name} placeholder="Your name" onChange={setMe('name')} />
           </label>
           <label>
             My Venmo
@@ -120,7 +143,9 @@ export function PeopleView() {
         <p className="hint">
           {server.status === 'offline' && 'Can’t reach the server. '}
           {server.status === 'online' && !server.canImport
-            ? 'Saved on your server.'
+            ? server.pending
+              ? 'Saving…'
+              : 'Saved on your server.'
             : 'Saved on this device.'}{' '}
           Tick who’s at this meal. A new bill starts with the same people ticked, so you only change
           what’s different.
