@@ -9,6 +9,7 @@ export function ReceiptView() {
 
   return (
     <>
+      <ReceiptInput />
       <div className="card">
         <div className="row two">
           <label>
@@ -30,8 +31,7 @@ export function ReceiptView() {
           </label>
         </div>
       </div>
-      <ReceiptInput />
-      <ItemsCard />
+      {bill.items.length > 0 && <ItemsCard />}
       <AmountsCard />
     </>
   );

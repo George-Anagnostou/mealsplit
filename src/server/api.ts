@@ -5,6 +5,8 @@ export type Contact = Pick<Friend, 'id' | 'name' | 'venmo' | 'contact'>;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`./api/${path}`, {
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

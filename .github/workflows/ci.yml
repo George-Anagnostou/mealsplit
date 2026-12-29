@@ -16,6 +16,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+
   check:
     runs-on: ubuntu-latest
     strategy:
@@ -42,6 +56,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck scripts/*.sh
       - run: sh scripts/deploy_test.sh
+      - run: sh scripts/activate_test.sh
       - name: nginx -t on bootstrap and HTTPS sites
         run: |
           command -v nginx >/dev/null || { sudo apt-get update && sudo apt-get install -y nginx; }
@@ -73,8 +88,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps webkit chromium
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - run: npm run test:e2e
-      # Playwright builds dist/ and tests that exact artifact via vite preview.
+      # Playwright tests dist/ through the Go server with an in-memory database.
       - name: Identify the tested release
         env:
           COMMIT: ${{ github.sha }}
@@ -98,7 +117,7 @@ jobs:
 
   deploy:
     name: Deploy
-    needs: [check, deploy-files, e2e]
+    needs: [check, server, deploy-files, e2e]
     if: >-
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/preview')

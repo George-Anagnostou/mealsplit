@@ -2,7 +2,7 @@
 
 A tiny web app for splitting a food bill with friends and requesting payment. On the public static sites, everything (your details, friends, current bill, recent meals) stays in your browser's localStorage.
 
-The optional [private Go server](server/README.md) stores contacts, meal history and payment status in SQLite. It is intended for a trusted private network and has no user accounts. The public deployment serves static files only.
+**[Run your own Mealsplit](server/README.md)** with one Go binary, the built frontend and SQLite. Use localhost for a single computer or Tailscale Serve for your personal devices. Private mode checks one Tailscale login. The public deployment serves static files only.
 
 ![mealsplit on a phone](screenshot.png)
 
@@ -17,11 +17,31 @@ The optional [private Go server](server/README.md) stores contacts, meal history
    - **Copy · Zelle** / **Copy message**: clipboard text (Zelle has no request deep links)
    - **Copy summary for the group**
    - **Save to history**: keeps this meal in the list on the History tab
-5. **History**: your last 20 meals (date, place or first item, total, people). Tap one to re-open it read-only, or duplicate it into a new bill. Also home to **Your data**: export, import, clear all.
+5. **History**: reopen or duplicate saved meals. Static mode keeps the last 20 on the device, with export, import and clear. Server mode keeps all saved meals, tracks payments and supports exporting server records and deleting individual meals.
 
 Every row uses the same allocation rule. Tax, tip, fees and discounts are ordinary names, not special adjustments. Cents use the largest-remainder method (including negative amounts), so shares reconcile to the **draft subtotal**. That amount is calculated from the entered rows, not verified against a receipt.
 
 ## Input format
+
+**Fast path:** save friends once in People. Paste these rows and tap **Review requests**:
+
+```text
+Soup 10 | Sam
+2x Taco 4 | Me, Alex
+Tax 1.80 | Me, Sam, Alex
+Tip 3 | Me, Sam, Alex
+```
+
+Every row needs an explicit list if any row uses `|`. Use `Me` for yourself,
+unique saved names (case insensitive) or `@handle` to disambiguate. Review the
+amounts and destinations before sending. The first individual request action on
+a fully assigned live draft saves the meal. Confirm in the payment app, then
+mark Requested or Paid in History. Opening a link cannot tell us whether you sent it.
+Use **Format & AI prompt** for a reusable formatting instruction. The prompt
+contains no address book data. For plain rows, **Parse & choose people** lets
+you split equally with the selected group or continue to manual assignment.
+
+### Plain rows
 
 ```text
 [quantity] name signed-unit-price

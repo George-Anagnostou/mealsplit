@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fmt } from '../core/money';
 import { api } from '../server/api';
-import { balances, type MealPerson } from '../server/records';
+import { balances, type MealPerson, owedC } from '../server/records';
 import { useServer } from '../server/ServerProvider';
 import { freshStamp } from '../state/ids';
 import { mealState, mealSummary, prettyDate } from '../state/selectors';
@@ -12,23 +12,35 @@ import { useToast } from './Toast';
 
 function Payments({ mealId, people }: { mealId: string; people: MealPerson[] }) {
   const server = useServer();
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
   const update = async (p: MealPerson, patch: { requested?: boolean; paid?: boolean }) => {
-    server.setMeal(await api.updatePerson(mealId, p.personId, patch));
+    setSaving(true);
+    try {
+      server.setMeal(await api.updatePerson(mealId, p.personId, patch));
+    } catch {
+      toast('Could not confirm payment status. Refresh history before retrying.');
+    } finally {
+      setSaving(false);
+    }
   };
-  if (!people.length) return null;
+  const payable = people.filter((p) => p.shareC > 0 || p.paidAt !== null);
+  if (!payable.length) return null;
   return (
     <div className="card">
       <h2>Paid back</h2>
       <ul className="pays">
-        {people.map((p) => (
+        {payable.map((p) => (
           <li key={p.personId}>
             <span className="nm">
               {p.name || '?'} <small>{fmt(p.shareC)}</small>
+              {p.paidAt !== null && owedC(p) > 0 && <small> · {fmt(owedC(p))} left</small>}
             </span>
             <label className="check">
               <input
                 type="checkbox"
                 checked={p.requestedAt !== null}
+                disabled={saving || server.pending}
                 onChange={(e) => void update(p, { requested: e.target.checked })}
               />
               Requested
@@ -36,7 +48,8 @@ function Payments({ mealId, people }: { mealId: string; people: MealPerson[] }) 
             <label className="check">
               <input
                 type="checkbox"
-                checked={p.paidAt !== null}
+                checked={p.paidAt !== null && owedC(p) <= 0}
+                disabled={saving || server.pending}
                 onChange={(e) => void update(p, { paid: e.target.checked })}
               />
               Paid
@@ -91,6 +104,29 @@ function PastMeal({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
       {saved && <Payments mealId={id} people={saved.people} />}
       <SplitBody state={mealState(state, meal)} />
+      {saved && !server.canImport && (
+        <button
+          type="button"
+          className="ghost danger"
+          disabled={server.pending}
+          onClick={async () => {
+            if (
+              !confirm(
+                `Delete “${sum.label}” and its payment records from the server? This affects all devices.${state.bill.id === id ? ' The current draft remains open and can be saved again.' : ''}`,
+              )
+            )
+              return;
+            try {
+              await server.removeMeal(id);
+              onBack();
+            } catch {
+              toast('Could not confirm deletion. Refresh history before retrying.');
+            }
+          }}
+        >
+          Delete saved meal
+        </button>
+      )}
     </>
   );
 }
@@ -148,6 +184,7 @@ export function HistoryView() {
   if (open) return <PastMeal id={open} onBack={() => setOpen(null)} />;
 
   const owed = balances(server.meals);
+  const byID = new Map(server.meals.map((m) => [m.id, m]));
   return (
     <>
       <ImportOffer />
@@ -165,14 +202,25 @@ export function HistoryView() {
         </div>
       )}
       <div className="card">
-        <h2>Past meals</h2>
+        <div className="btns" style={{ justifyContent: 'space-between' }}>
+          <h2>Past meals</h2>
+          {server.status === 'online' && !server.canImport && (
+            <button
+              type="button"
+              className="small ghost"
+              disabled={server.pending}
+              onClick={() => void server.refresh()}
+            >
+              Refresh history
+            </button>
+          )}
+        </div>
         {state.history.length ? (
           <ul className="meals">
             {state.history.map((m) => {
               const s = mealSummary(m, state.me.name);
-              const saved = server.meals.find((x) => x.id === s.id);
-              const unpaid =
-                saved?.people.filter((p) => p.paidAt === null && p.shareC > 0).length ?? 0;
+              const saved = byID.get(s.id);
+              const unpaid = saved?.people.filter((p) => owedC(p) > 0).length ?? 0;
               return (
                 <li key={s.id}>
                   <button type="button" className="meal" onClick={() => setOpen(s.id)}>

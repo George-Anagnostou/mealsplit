@@ -16,8 +16,19 @@ export function DataCard() {
   const { storage } = useStorageStatus();
   const [error, setError] = useState<string | null>(null);
   const [backup, setBackup] = useState(() => storage.readBackup());
+  const synced = server.status === 'online' && !server.canImport;
 
   const onExport = () => {
+    if (synced) {
+      // Same additive format as POST /api/import. No 20-meal browser limit.
+      const payload = { contacts: state.people, meals: server.meals };
+      downloadText(
+        `mealsplit-server-${new Date().toISOString().slice(0, 10)}.json`,
+        JSON.stringify(payload, null, 2),
+      );
+      toast('Server records exported');
+      return;
+    }
     const f = buildExport(state);
     downloadText(f.filename, f.text, f.mimeType);
     toast('Exported');
@@ -56,31 +67,35 @@ export function DataCard() {
     <div className="card">
       <h2>Your data</h2>
       <p className="hint">
-        {server.status === 'local' || server.canImport
-          ? 'Everything stays on this device. Export a copy to back it up or move it to another device.'
-          : 'Friends and history are kept on your server. Export a copy to back them up.'}
+        {synced
+          ? 'Export friends, saved meals and payment status from this view. Your profile and current draft stay on this device.'
+          : 'Everything stays on this device. Export a copy to back it up or move it to another device.'}
       </p>
       <div className="btns">
-        <button type="button" onClick={onExport}>
+        <button type="button" disabled={server.pending} onClick={onExport}>
           Export
         </button>
-        <label className="btn">
-          Import…
-          <input
-            type="file"
-            accept="application/json,.json"
-            className="sr"
-            aria-label="Import file"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void onImport(f);
-            }}
-          />
-        </label>
-        <button type="button" className="ghost danger" onClick={onClear}>
-          Clear all data
-        </button>
+        {!synced && (
+          <>
+            <label className="btn">
+              Import…
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr"
+                aria-label="Import file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void onImport(f);
+                }}
+              />
+            </label>
+            <button type="button" className="ghost danger" onClick={onClear}>
+              Clear all data
+            </button>
+          </>
+        )}
       </div>
       {error && (
         <div className="banner warn" role="alert">

@@ -1,4 +1,7 @@
-export const uid = (): string => Math.random().toString(36).slice(2, 9);
+export const uid = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
 
 /** Everything impure a reducer action may need, made once by the caller so reducers stay pure. */
 export interface Stamp {

@@ -1,16 +1,21 @@
 // mealsplit-server: serves the built app and keeps history and contacts in SQLite.
-// Meant to listen on localhost behind "tailscale serve".
+// Loopback for local use, or a protected socket behind Tailscale Serve.
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,7 +46,10 @@ CREATE TABLE IF NOT EXISTS meal_people (
   paid_at INTEGER,
   paid_cents INTEGER,
   PRIMARY KEY (meal_id, person_id)
-);`
+);
+CREATE INDEX IF NOT EXISTS meals_history ON meals(saved_at DESC,id);
+CREATE INDEX IF NOT EXISTS contacts_name ON contacts(name,id);
+CREATE INDEX IF NOT EXISTS participant_history ON meal_people(person_id,meal_id);`
 
 type Contact struct {
 	ID      string `json:"id"`
@@ -81,8 +89,30 @@ func openDB(file string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(schema)
-	return db, err
+	tx, err := db.Begin()
+	if err == nil {
+		var version int
+		if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err == nil {
+			switch version {
+			case 0:
+				_, err = tx.Exec(schema + "PRAGMA user_version=1;")
+			case 1:
+				// Current schema.
+			default:
+				err = errors.New("unsupported database version; check the server release")
+			}
+		}
+		if err == nil {
+			err = tx.Commit()
+		} else {
+			tx.Rollback()
+		}
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -96,7 +126,8 @@ func fail(w http.ResponseWriter, status int, msg string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(v); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+	if decoder.Decode(v) != nil || decoder.Decode(new(any)) != io.EOF {
 		fail(w, http.StatusBadRequest, "invalid JSON")
 		return false
 	}
@@ -125,6 +156,10 @@ func (s *server) listContacts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		dbFail(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -173,76 +208,82 @@ func (s *server) deleteContact(w http.ResponseWriter, r *http.Request) {
 
 // ---- meals ----
 
-func (s *server) mealPeople(id string) ([]Person, error) {
-	rows, err := s.db.Query(`SELECT person_id, name, share_cents, requested_at, paid_at, paid_cents
-		FROM meal_people WHERE meal_id = ? ORDER BY rowid`, id)
+// Fetch both tables at the same SQLite snapshot. Avoid a query per meal,
+// and never combine a bill from one revision with payments from another.
+func (s *server) readMeals(id string) ([]Meal, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	filter := func(column string) (string, []any) {
+		if id != "" {
+			return " WHERE " + column + " = ?", []any{id}
+		}
+		return "", nil
+	}
+	where, args := filter("id")
+	rows, err := tx.Query(`SELECT id, saved_at, title, date, data FROM meals`+where+` ORDER BY saved_at DESC, id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Person{}
+	out := []Meal{}
+	index := make(map[string]int)
 	for rows.Next() {
-		var p Person
-		if err := rows.Scan(&p.PersonID, &p.Name, &p.ShareC, &p.RequestedAt, &p.PaidAt, &p.PaidC); err != nil {
+		var m Meal
+		var data string
+		if err := rows.Scan(&m.ID, &m.SavedAt, &m.Title, &m.Date, &data); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		m.Data = json.RawMessage(data)
+		m.People = []Person{}
+		index[m.ID] = len(out)
+		out = append(out, m)
 	}
-	return out, rows.Err()
-}
-
-func (s *server) getMeal(id string) (*Meal, error) {
-	var m Meal
-	var data string
-	err := s.db.QueryRow("SELECT id, saved_at, title, date, data FROM meals WHERE id = ?", id).
-		Scan(&m.ID, &m.SavedAt, &m.Title, &m.Date, &data)
-	if err == sql.ErrNoRows {
-		return nil, nil
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
+	where, args = filter("meal_id")
+	people, err := tx.Query(`SELECT meal_id, person_id, name, share_cents, requested_at, paid_at, paid_cents
+		FROM meal_people`+where+` ORDER BY rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
-	m.Data = json.RawMessage(data)
-	m.People, err = s.mealPeople(id)
-	return &m, err
+	defer people.Close()
+	for people.Next() {
+		var mealID string
+		var p Person
+		if err := people.Scan(&mealID, &p.PersonID, &p.Name, &p.ShareC, &p.RequestedAt, &p.PaidAt, &p.PaidC); err != nil {
+			return nil, err
+		}
+		if i, ok := index[mealID]; ok {
+			out[i].People = append(out[i].People, p)
+		}
+	}
+	return out, people.Err()
 }
 
 func (s *server) listMeals(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query("SELECT id FROM meals ORDER BY saved_at DESC")
+	out, err := s.readMeals("")
 	if err != nil {
 		dbFail(w, err)
 		return
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		rows.Scan(&id)
-		ids = append(ids, id)
-	}
-	rows.Close()
-	out := []Meal{}
-	for _, id := range ids {
-		m, err := s.getMeal(id)
-		if err != nil {
-			dbFail(w, err)
-			return
-		}
-		out = append(out, *m)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) showMeal(w http.ResponseWriter, r *http.Request) {
-	m, err := s.getMeal(r.PathValue("id"))
+	meals, err := s.readMeals(r.PathValue("id"))
 	if err != nil {
 		dbFail(w, err)
 		return
 	}
-	if m == nil {
+	if len(meals) == 0 {
 		fail(w, http.StatusNotFound, "no such meal")
 		return
 	}
-	writeJSON(w, http.StatusOK, m)
+	writeJSON(w, http.StatusOK, meals[0])
 }
 
 // saveMealTx stores a meal. Friends' requested/paid state is kept when the meal is saved again.
@@ -257,7 +298,9 @@ func saveMealTx(tx *sql.Tx, m Meal) error {
 	for _, p := range m.People {
 		keep[p.PersonID] = true
 		if _, err := tx.Exec(`INSERT INTO meal_people (meal_id, person_id, name, share_cents) VALUES (?, ?, ?, ?)
-			ON CONFLICT(meal_id, person_id) DO UPDATE SET name = excluded.name, share_cents = excluded.share_cents`,
+			ON CONFLICT(meal_id, person_id) DO UPDATE SET name = excluded.name,
+			requested_at = CASE WHEN share_cents = excluded.share_cents THEN requested_at END,
+			share_cents = excluded.share_cents`,
 			m.ID, p.PersonID, p.Name, p.ShareC); err != nil {
 			return err
 		}
@@ -269,12 +312,18 @@ func saveMealTx(tx *sql.Tx, m Meal) error {
 	var gone []string
 	for rows.Next() {
 		var id string
-		rows.Scan(&id)
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
 		if !keep[id] {
 			gone = append(gone, id)
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, id := range gone {
 		if _, err := tx.Exec("DELETE FROM meal_people WHERE meal_id = ? AND person_id = ?", m.ID, id); err != nil {
 			return err
@@ -284,7 +333,58 @@ func saveMealTx(tx *sql.Tx, m Meal) error {
 }
 
 func validMeal(m *Meal) bool {
-	return m.ID != "" && len(m.Data) > 0 && json.Valid(m.Data)
+	var snapshot struct {
+		SavedAt int64 `json:"savedAt"`
+		Bill    struct {
+			ID    string `json:"id"`
+			Items []struct {
+				ID    string   `json:"id"`
+				Name  string   `json:"name"`
+				Cents *int64   `json:"cents"`
+				Who   []string `json:"who"`
+			} `json:"items"`
+			Here []string `json:"here"`
+		} `json:"bill"`
+		People []Contact `json:"people"`
+	}
+	if m.ID == "" || json.Unmarshal(m.Data, &snapshot) != nil || snapshot.Bill.ID != m.ID ||
+		snapshot.SavedAt != m.SavedAt || len(snapshot.Bill.Items) == 0 || snapshot.Bill.Here == nil || snapshot.People == nil {
+		return false
+	}
+	itemIDs := map[string]bool{}
+	for _, item := range snapshot.Bill.Items {
+		if item.ID == "" || itemIDs[item.ID] || item.Cents == nil || item.Who == nil {
+			return false
+		}
+		itemIDs[item.ID] = true
+	}
+	// Historical participants are snapshots: removing a contact must not
+	// invalidate earlier events. Require one matching ledger row per guest.
+	names := map[string]string{}
+	for _, c := range snapshot.People {
+		if _, duplicate := names[c.ID]; duplicate || c.ID == "" || c.ID == "me" {
+			return false
+		}
+		names[c.ID] = c.Name
+	}
+	if len(names) != len(m.People) || len(names) != len(snapshot.Bill.Here) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range snapshot.Bill.Here {
+		if seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	for _, p := range m.People {
+		name, ok := names[p.PersonID]
+		if !ok || name != p.Name || !seen[p.PersonID] || (p.PaidC != nil && *p.PaidC < 0) {
+			return false
+		}
+		delete(seen, p.PersonID)
+	}
+	return true
 }
 
 func (s *server) saveMeal(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +394,7 @@ func (s *server) saveMeal(w http.ResponseWriter, r *http.Request) {
 	}
 	m.ID = r.PathValue("id")
 	if !validMeal(&m) {
-		fail(w, http.StatusBadRequest, "meal data is required")
+		fail(w, http.StatusBadRequest, "invalid meal snapshot or participants")
 		return
 	}
 	tx, err := s.db.Begin()
@@ -332,50 +432,30 @@ func (s *server) updatePerson(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UnixMilli()
 	mealID, personID := r.PathValue("id"), r.PathValue("person")
-	var err error
-	if in.Requested != nil {
-		var at *int64
-		if *in.Requested {
-			at = &now
-		}
-		_, err = s.db.Exec(`UPDATE meal_people SET requested_at = COALESCE(requested_at, ?) WHERE meal_id = ? AND person_id = ?`,
-			at, mealID, personID)
-		if !*in.Requested {
-			_, err = s.db.Exec("UPDATE meal_people SET requested_at = NULL WHERE meal_id = ? AND person_id = ?", mealID, personID)
-		}
+	if (in.Requested == nil && in.Paid == nil && in.PaidC == nil) ||
+		(in.PaidC != nil && (*in.PaidC < 0 || in.Paid != nil && !*in.Paid)) {
+		fail(w, 400, "invalid payment update")
+		return
 	}
-	if err == nil && in.Paid != nil {
-		if *in.Paid {
-			_, err = s.db.Exec(`UPDATE meal_people SET paid_at = COALESCE(paid_at, ?), paid_cents = COALESCE(?, paid_cents, share_cents)
-				WHERE meal_id = ? AND person_id = ?`, now, in.PaidC, mealID, personID)
-		} else {
-			_, err = s.db.Exec("UPDATE meal_people SET paid_at = NULL, paid_cents = NULL WHERE meal_id = ? AND person_id = ?", mealID, personID)
-		}
-	} else if err == nil && in.PaidC != nil {
-		_, err = s.db.Exec("UPDATE meal_people SET paid_cents = ? WHERE meal_id = ? AND person_id = ?", *in.PaidC, mealID, personID)
-	}
+	result, err := s.db.Exec(`UPDATE meal_people SET
+		requested_at = CASE ?1 WHEN 1 THEN COALESCE(requested_at,?4) WHEN 0 THEN NULL ELSE requested_at END,
+		paid_at = CASE ?2 WHEN 1 THEN COALESCE(paid_at,?4) WHEN 0 THEN NULL ELSE paid_at END,
+		paid_cents = CASE ?2 WHEN 1 THEN COALESCE(?3,max(0,share_cents)) WHEN 0 THEN NULL ELSE COALESCE(?3,paid_cents) END
+		WHERE meal_id=?5 AND person_id=?6`, in.Requested, in.Paid, in.PaidC, now, mealID, personID)
 	if err != nil {
 		dbFail(w, err)
 		return
 	}
-	m, err := s.getMeal(mealID)
+	n, err := result.RowsAffected()
 	if err != nil {
 		dbFail(w, err)
 		return
 	}
-	if m == nil {
-		fail(w, http.StatusNotFound, "no such meal")
-		return
-	}
-	found := false
-	for _, p := range m.People {
-		found = found || p.PersonID == personID
-	}
-	if !found {
+	if n == 0 {
 		fail(w, http.StatusNotFound, "no such person on this meal")
 		return
 	}
-	writeJSON(w, http.StatusOK, m)
+	s.showMeal(w, r)
 }
 
 // ---- import ----
@@ -390,6 +470,12 @@ func (s *server) importData(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	for _, c := range in.Contacts {
+		if c.ID == "" || strings.TrimSpace(c.Name) == "" {
+			fail(w, 400, "each contact needs an id and name")
+			return
+		}
+	}
 	for i := range in.Meals {
 		if !validMeal(&in.Meals[i]) {
 			fail(w, http.StatusBadRequest, "each meal needs an id and data")
@@ -403,9 +489,6 @@ func (s *server) importData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, c := range in.Contacts {
-		if c.ID == "" || strings.TrimSpace(c.Name) == "" {
-			continue
-		}
 		res, err := tx.Exec(`INSERT INTO contacts (id, name, venmo, contact, updated_at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO NOTHING`, c.ID, c.Name, c.Venmo, c.Contact, time.Now().UnixMilli())
 		if err != nil {
@@ -459,15 +542,22 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	name := filepath.Join(s.web, filepath.FromSlash(path.Clean("/"+r.URL.Path)))
 	if info, err := os.Stat(name); err == nil && !info.IsDir() {
+		// The isolated service has no system MIME database.
+		if filepath.Ext(name) == ".webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
+		}
 		if strings.HasSuffix(name, "index.html") {
 			// ServeFile redirects /index.html to ./, and a redirected response can't be served
 			// from the service worker's cache, so write the file directly.
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if f, err := os.Open(name); err == nil {
-				defer f.Close()
-				http.ServeContent(w, r, "index.html", info.ModTime(), f)
+			f, err := os.Open(name)
+			if err != nil {
+				http.Error(w, "app unavailable", http.StatusServiceUnavailable)
+				return
 			}
+			defer f.Close()
+			http.ServeContent(w, r, "index.html", info.ModTime(), f)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
@@ -489,6 +579,12 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if _, err := s.db.ExecContext(ctx, "SELECT 1 FROM meals LIMIT 1"); err != nil {
+			fail(w, http.StatusServiceUnavailable, "database unavailable")
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/contacts", s.listContacts)
@@ -500,13 +596,17 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/meals/{id}", s.deleteMeal)
 	mux.HandleFunc("PATCH /api/meals/{id}/people/{person}", s.updatePerson)
 	mux.HandleFunc("POST /api/import", s.importData)
-	mux.HandleFunc("/", s.static)
+	mux.HandleFunc("GET /", s.static)
 	return sameOrigin(mux)
 }
 
-// sameOrigin rejects writes sent by another site. The app itself is served from this origin.
+// Serve forwards the original HTTPS origin through a Unix socket. The private
+// handler checks it against the configured name; local mode checks it separately.
 func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			fail(w, http.StatusForbidden, "cross-site request")
 			return
@@ -515,17 +615,89 @@ func sameOrigin(next http.Handler) http.Handler {
 	})
 }
 
+// Only use this handler behind Tailscale Serve on the root-owned Unix socket.
+// Serve replaces the identity and forwarded host headers and strips /meals/.
+func privateHandler(next http.Handler, owner, host string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		if owner == "" || host == "" || r.Header.Get("Tailscale-User-Login") != owner ||
+			r.Header.Get("Tailscale-Funnel-Request") != "" ||
+			r.Header.Get("X-Forwarded-Proto") != "https" ||
+			!strings.EqualFold(strings.TrimSuffix(r.Header.Get("X-Forwarded-Host"), ":443"), host) {
+			fail(w, http.StatusForbidden, "private service")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			origin := r.Header.Get("Origin")
+			if origin != "" && origin != "https://"+host {
+				fail(w, http.StatusForbidden, "unexpected origin")
+				return
+			}
+			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+				fail(w, http.StatusForbidden, "unexpected request site")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func localHandler(next http.Handler) http.Handler {
+	guard := http.NewCrossOriginProtection().Handler(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.Host)
+		if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+			fail(w, 403, "local requests only")
+			return
+		}
+		guard.ServeHTTP(w, r)
+	})
+}
+
 func main() {
+	private := flag.Bool("private", false, "require a systemd Unix socket and Tailscale Serve owner identity")
 	addr := flag.String("addr", "127.0.0.1:8080", "address to listen on")
 	dbFile := flag.String("db", "mealsplit.db", "SQLite file")
 	web := flag.String("web", "./dist", "built frontend directory")
 	flag.Parse()
 
+	if !*private {
+		host, _, err := net.SplitHostPort(*addr)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			log.Fatal("local mode requires a loopback IP, e.g. 127.0.0.1:8080")
+		}
+	}
 	db, err := openDB(*dbFile)
 	if err != nil {
 		log.Fatal(err)
 	}
 	s := &server{db: db, web: *web}
+	srv := &http.Server{
+		Addr:              *addr,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+		WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second,
+	}
+	if *private {
+		owner, host := os.Getenv("MEALSPLIT_OWNER"), os.Getenv("MEALSPLIT_HOST")
+		if owner == "" || host == "" || os.Getenv("LISTEN_FDS") != "1" || os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
+			log.Fatal("private mode requires owner, hostname, and one systemd socket")
+		}
+		f := os.NewFile(3, "mealsplit.socket")
+		listener, err := net.FileListener(f)
+		f.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if listener.Addr().Network() != "unix" {
+			log.Fatal("private mode requires a Unix socket")
+		}
+		srv.Handler = privateHandler(s.routes(), owner, host)
+		log.Fatal(srv.Serve(listener))
+	}
 	log.Printf("mealsplit on http://%s (db %s, web %s)", *addr, *dbFile, *web)
-	log.Fatal(http.ListenAndServe(*addr, s.routes()))
+	srv.Handler = localHandler(s.routes())
+	log.Fatal(srv.ListenAndServe())
 }

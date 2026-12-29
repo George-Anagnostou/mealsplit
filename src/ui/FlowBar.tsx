@@ -32,15 +32,21 @@ export function FlowBar({ onSave }: Props) {
           <span className="sr">: {labelOf(prev)}</span>
         </button>
       )}
-      {next && (
-        <button
-          type="button"
-          className={open ? 'fwd warnbtn' : 'fwd primary'}
-          onClick={() => go(next)}
-          disabled={draftIsStale(state.bill)}
-        >
-          {open ? `${labelOf(next)} anyway ›` : `Next: ${labelOf(next)} ›`}
+      {tab === 'receipt' && draftIsStale(state.bill) ? (
+        <button type="submit" form="parse-receipt" className="fwd primary">
+          {state.bill.raw.includes('|') ? 'Review requests' : 'Parse & choose people'}
         </button>
+      ) : (
+        next && (
+          <button
+            type="button"
+            className={open ? 'fwd warnbtn' : 'fwd primary'}
+            onClick={() => go(next)}
+            disabled={draftIsStale(state.bill)}
+          >
+            {open ? `${labelOf(next)} anyway ›` : `Next: ${labelOf(next)} ›`}
+          </button>
+        )
       )}
       {tab === 'split' && (
         <button

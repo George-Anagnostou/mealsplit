@@ -168,7 +168,7 @@ test.describe('history', () => {
     const row = page.locator('.history .meal');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Burger night');
-    await expect(row).toContainText('George, Sam');
+    await expect(row).toContainText('Me, Sam');
     await expect(row).toContainText('$15.00');
 
     // Open it: read-only (no editing controls), with the split.
@@ -266,6 +266,10 @@ test('the tab you were on is still there after a reload', async ({ page }) => {
 });
 
 test.describe('your data', () => {
+  // Replace/clear are device-only actions, available on the static site.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/health', (route) => route.fulfill({ status: 404 }));
+  });
   test('export downloads a file, import restores it (after a confirm), clear wipes it', async ({
     page,
   }, testInfo) => {

@@ -217,6 +217,13 @@ label.btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
 .mini { font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-2); }
 .mini a { color: var(--muted); display: inline-block; padding: var(--sp-2) 0; }
 .pcard.me { border-style: dashed; }
+summary { cursor: pointer; color: var(--accent-text); font-weight: 600; padding: 12px 0; min-height: var(--tap); }
+.receipt textarea { font-size: 16px; }
+.request-row { display:flex; align-items:center; gap:10px; margin-top:10px; }
+.request-row small { max-width:40%; overflow-wrap:anywhere; color:var(--muted); }
+.pcard details { display:inline-block; vertical-align:top; font-size:var(--fs-sm); }
+.pcard details + details { margin-left:14px; }
+.pcard details[open], .pcard details[open] + details { display:block; margin-left:0; }
 .owes0 { margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-sm); font-weight: 600; text-align: center; }
 .recon { text-align: center; font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-2) 0 var(--sp-4); }
 .recon.ok b { color: var(--accent-text); } .recon.bad b { color: var(--bad); }

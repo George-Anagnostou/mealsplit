@@ -128,7 +128,7 @@ type SpreadKey = 'taxC' | 'tipC' | 'feesC' | 'discountC';
  */
 export function computeSplit(items: SplitItem[], opts: SplitOptions = {}): SplitResult {
   const { taxC = 0, tipC = 0, feesC = 0, discountC = 0, feesEven = false } = opts;
-  const parties: Record<string, PartyTotals> = {};
+  const parties: Record<string, PartyTotals> = Object.create(null);
   const get = (id: string): PartyTotals =>
     (parties[id] ||= {
       id,

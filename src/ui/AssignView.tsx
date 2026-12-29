@@ -276,7 +276,7 @@ export function AssignView() {
                 >
                   <Avatar name={p.name} />
                   {p.name}
-                  {p.me ? ' (me)' : ''}
+                  {p.me && p.name !== 'Me' ? ' (me)' : ''}
                 </button>
               );
             })}
